@@ -1,0 +1,126 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rickroll
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rickroll
+  namespace: rickroll
+  labels: {app: rickroll}
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: rickroll}
+  template:
+    metadata:
+      labels: {app: rickroll}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: web
+          image: IMAGE_PLACEHOLDER
+          imagePullPolicy: Never
+          ports:
+            - {name: http, containerPort: 8080}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 8
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 5m, memory: 12Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          volumeMounts:
+            - {name: cache, mountPath: /var/cache/nginx}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: cache, emptyDir: {sizeLimit: 16Mi}}
+        - {name: tmp, emptyDir: {sizeLimit: 8Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rickroll
+  namespace: rickroll
+spec:
+  selector: {app: rickroll}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-rickroll
+  namespace: rickroll
+spec:
+  stripPrefix:
+    prefixes: [/rickroll]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rickroll
+  namespace: rickroll
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
+    traefik.ingress.kubernetes.io/router.middlewares: rickroll-strip-rickroll@kubernetescrd
+    traefik.ingress.kubernetes.io/router.priority: "110"
+spec:
+  ingressClassName: public
+  rules:
+    - host: cloud.tomgiro.com
+      http:
+        paths:
+          - path: /rickroll
+            pathType: Prefix
+            backend:
+              service:
+                name: rickroll
+                port: {number: 8080}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: rickroll
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik
+  namespace: rickroll
+spec:
+  podSelector:
+    matchLabels: {app: rickroll}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - {protocol: TCP, port: 8080}
