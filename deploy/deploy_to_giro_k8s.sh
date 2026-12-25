@@ -7,7 +7,8 @@ REVISION=$(git -C "$ROOT" rev-parse --short=12 HEAD)
 IMAGE="localhost/rickroll:${REVISION}-$(date -u +%Y%m%d%H%M%S)"
 ARCHIVE=$(mktemp /tmp/rickroll-image-XXXXXX.tar)
 RENDERED=$(mktemp /tmp/rickroll-k8s-XXXXXX.yaml)
-cleanup() { rm -f "$ARCHIVE" "$RENDERED"; }
+LIVE_BODY=$(mktemp /tmp/rickroll-live-XXXXXX.html)
+cleanup() { rm -f "$ARCHIVE" "$RENDERED" "$LIVE_BODY"; }
 trap cleanup EXIT
 
 [[ -z $(git -C "$ROOT" status --porcelain --untracked-files=all) ]] || {
@@ -37,4 +38,11 @@ if ! ssh "$REMOTE_HOST" 'microk8s kubectl -n rickroll rollout status deployment/
 fi
 ssh "$REMOTE_HOST" 'microk8s kubectl -n rickroll get pods,svc,ingress -o wide'
 
-echo "Deployed $IMAGE"
+BASE_URL=https://cloud.tomgiro.com/rickroll
+[[ $(curl -sS -o "$LIVE_BODY" -w '%{http_code}' "$BASE_URL/") == 200 ]]
+grep -q 'Accept your fate' "$LIVE_BODY"
+[[ $(curl -sS -o /dev/null -w '%{http_code}' "$BASE_URL/styles.css") == 200 ]]
+[[ $(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/") == 403 ]]
+curl -sSI "$BASE_URL/" | grep -qi '^content-security-policy:'
+
+echo "Deployed $IMAGE and verified $BASE_URL/"
