@@ -8,7 +8,8 @@ IMAGE="localhost/rickroll:${REVISION}-$(date -u +%Y%m%d%H%M%S)"
 ARCHIVE=$(mktemp /tmp/rickroll-image-XXXXXX.tar)
 RENDERED=$(mktemp /tmp/rickroll-k8s-XXXXXX.yaml)
 LIVE_BODY=$(mktemp /tmp/rickroll-live-XXXXXX.html)
-cleanup() { rm -f "$ARCHIVE" "$RENDERED" "$LIVE_BODY"; }
+LIVE_HEADERS=$(mktemp /tmp/rickroll-headers-XXXXXX.txt)
+cleanup() { rm -f "$ARCHIVE" "$RENDERED" "$LIVE_BODY" "$LIVE_HEADERS"; }
 trap cleanup EXIT
 
 [[ -z $(git -C "$ROOT" status --porcelain --untracked-files=all) ]] || {
@@ -43,6 +44,7 @@ BASE_URL=https://cloud.tomgiro.com/rickroll
 grep -q 'Accept your fate' "$LIVE_BODY"
 [[ $(curl -sS -o /dev/null -w '%{http_code}' "$BASE_URL/styles.css") == 200 ]]
 [[ $(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/") == 403 ]]
-curl -sSI "$BASE_URL/" | grep -qi '^content-security-policy:'
+curl -sSI -o "$LIVE_HEADERS" "$BASE_URL/"
+grep -qi '^content-security-policy:' "$LIVE_HEADERS"
 
 echo "Deployed $IMAGE and verified $BASE_URL/"
