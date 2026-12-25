@@ -40,11 +40,23 @@ fi
 ssh "$REMOTE_HOST" 'microk8s kubectl -n rickroll get pods,svc,ingress -o wide'
 
 BASE_URL=https://cloud.tomgiro.com/rickroll
-[[ $(curl -sS -o "$LIVE_BODY" -w '%{http_code}' "$BASE_URL/") == 200 ]]
-grep -q 'Accept your fate' "$LIVE_BODY"
-[[ $(curl -sS -o /dev/null -w '%{http_code}' "$BASE_URL/styles.css") == 200 ]]
-[[ $(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/") == 403 ]]
-curl -sSI -o "$LIVE_HEADERS" "$BASE_URL/"
-grep -qi '^content-security-policy:' "$LIVE_HEADERS"
+VERIFIED=0
+for attempt in {1..10}; do
+  PAGE_CODE=$(curl -sS -o "$LIVE_BODY" -w '%{http_code}' "$BASE_URL/" || true)
+  STYLE_CODE=$(curl -sS -o /dev/null -w '%{http_code}' "$BASE_URL/styles.css" || true)
+  POST_CODE=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/" || true)
+  curl -sSI -o "$LIVE_HEADERS" "$BASE_URL/" || true
+  if [[ "$PAGE_CODE" == 200 && "$STYLE_CODE" == 200 && "$POST_CODE" == 403 ]] \
+    && grep -q 'Accept your fate' "$LIVE_BODY" \
+    && grep -qi '^content-security-policy:' "$LIVE_HEADERS"; then
+    VERIFIED=1
+    break
+  fi
+  sleep 2
+done
+[[ "$VERIFIED" == 1 ]] || {
+  echo "FATAL: live route verification failed" >&2
+  exit 1
+}
 
 echo "Deployed $IMAGE and verified $BASE_URL/"
