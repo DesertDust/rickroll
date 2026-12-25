@@ -10,13 +10,15 @@ class StaticContractTests(unittest.TestCase):
         self.assertIn('href="/rickroll/styles.css"', html)
         self.assertIn('src="/rickroll/app.js"', html)
         self.assertIn('<button class="play" id="play" type="button">', html)
+        self.assertIn('href="https://github.com/DesertDust/rickroll"', html)
+        self.assertIn('rel="noopener noreferrer"', html)
         self.assertIn('aria-labelledby="title"', html)
 
     def test_no_third_party_resource_loads_before_interaction(self):
         html = (ROOT / "index.html").read_text()
         self.assertNotIn("youtube", html.lower())
-        self.assertNotIn("http://", html)
-        self.assertNotIn("https://", html)
+        self.assertNotIn("<iframe", html.lower())
+        self.assertNotIn('src="http', html.lower())
         script = (ROOT / "app.js").read_text()
         self.assertIn("youtube-nocookie.com", script)
 
